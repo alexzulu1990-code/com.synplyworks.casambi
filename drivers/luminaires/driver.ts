@@ -7,7 +7,7 @@ export default class LuminaireDriver extends Homey.Driver {
   protected supportedTypes: {
     [type: string]: {
       capabilities: string[];
-      class: string
+      class: string;
     }
   } = {};
 
@@ -33,41 +33,69 @@ export default class LuminaireDriver extends Homey.Driver {
 
     let client: Client;
 
-    session.setHandler('login', async (data: { username: string, password: string }) => {
+    session.setHandler('login', async (data: {
+      username: string;
+      password: string;
+    }) => {
       username = data.username;
       password = data.password;
 
-      client = new Client(Homey.env.API_KEY, username, password);
+      client = new Client(
+        Homey.env.API_KEY,
+        username,
+        password
+      );
 
       return client.testCredentials();
     });
 
-    session.setHandler('list_networks', async () => client.getNetworks().then((networks: NetworkList) => Object.values(Object.fromEntries(
-      Object.entries(networks).map(([key, driver]) => [key, {
-        ...driver,
-        iconObj: { url: '/app/com.synplyworks.casambi/assets/network.svg' },
-      }]),
-    ))));
+    session.setHandler('list_networks', async () =>
+      client.getNetworks().then((networks: NetworkList) =>
+        Object.values(Object.fromEntries(
+          Object.entries(networks).map(([key, driver]) => [
+            key,
+            {
+              ...driver,
+              iconObj: {
+                url: '/app/com.synplyworks.casambi/assets/network.svg',
+              },
+            },
+          ])
+        ))
+      )
+    );
 
-    session.setHandler('select_network_selection', async (data: NetworkList) => {
-      networkId = data[0].id;
+    session.setHandler(
+      'select_network_selection',
+      async (data: NetworkList) => {
+        networkId = data[0].id;
 
-      return client.getNetworks()
-        .then((networks: NetworkList) => Object.keys(networks).includes(networkId));
-    });
+        return client.getNetworks().then(
+          (networks: NetworkList) =>
+            Object.keys(networks).includes(networkId)
+        );
+      }
+    );
 
-    session.setHandler('list_devices', async () => client.getNetworks().then((networks: NetworkList) => client.getNetworkState(networkId).then((state: NetworkState) => {
+    session.setHandler('list_devices', async () => {
+      await client.getNetworks();
+
+      const state: NetworkState =
+        await client.getNetworkState(networkId);
 
       const units = Object.entries(state.units);
+      const devices = [];
+      const fixtureCache = new Map<number, any>();
 
       this.log('===== CASAMBI DIAGNOSTIC START =====');
       this.log('Total units:', units.length);
 
-      units.forEach(([key, unit]) => {
-        const supported = Object.prototype.hasOwnProperty.call(
-          this.supportedTypes,
-          unit.type
-        );
+      for (const [, unit] of units) {
+        const supported =
+          Object.prototype.hasOwnProperty.call(
+            this.supportedTypes,
+            unit.type
+          );
 
         this.log(JSON.stringify({
           id: unit.id,
@@ -76,41 +104,73 @@ export default class LuminaireDriver extends Homey.Driver {
           fixtureId: unit.fixtureId,
           online: unit.online,
           firmwareVersion: unit.firmwareVersion,
-          supported: supported
+          supported,
         }));
-      });
 
+        if (unit.fixtureId) {
+          try {
+            if (!fixtureCache.has(unit.fixtureId)) {
+              const information =
+                await client.getFixtureInformation(
+                  networkId,
+                  unit.fixtureId
+                );
+
+              fixtureCache.set(
+                unit.fixtureId,
+                information
+              );
+            }
+
+            const fixture =
+              fixtureCache.get(unit.fixtureId);
+
+            this.log('===== FIXTURE INFORMATION =====');
+
+            this.log(JSON.stringify({
+              device: unit.name,
+              fixtureId: unit.fixtureId,
+              vendor: fixture.vendor,
+              model: fixture.model,
+              fixtureType: fixture.type,
+              controls: fixture.controls,
+            }));
+
+          } catch (error) {
+            this.error(
+              `Unable to retrieve fixture ${unit.fixtureId}`,
+              error
+            );
+          }
+        }
+
+        if (!supported) {
+          continue;
+        }
+
+        devices.push({
+          name: unit.name,
+          data: {
+            network_id: networkId,
+            id: unit.id,
+            address: unit.address,
+          },
+          settings: {
+            username,
+            password,
+          },
+          capabilities: [
+            ...this.supportedTypes[unit.type].capabilities,
+          ],
+          capabilitiesOptions: {},
+          class: this.supportedTypes[unit.type].class,
+        });
+      }
+
+      this.log('Compatible devices:', devices.length);
       this.log('===== CASAMBI DIAGNOSTIC END =====');
 
-      type CasambiType = keyof typeof this.supportedTypes;
-
-      return Object.values(Object.fromEntries(
-        units
-          .filter(([key, driver]) =>
-            Object.prototype.hasOwnProperty.call(
-              this.supportedTypes,
-              driver.type
-            )
-          )
-          .map(([key, driver]) => [key, {
-            name: driver.name,
-            data: {
-              network_id: networkId,
-              id: driver.id,
-              address: driver.address,
-            },
-            settings: {
-              username,
-              password,
-            },
-            capabilities: this.supportedTypes[driver.type as CasambiType].capabilities,
-            capabilitiesOptions: {},
-            class: this.supportedTypes[driver.type as CasambiType].class,
-          }]),
-      ));
-    })));
+      return devices;
+    });
   }
 }
-
-module.exports = LuminaireDriver;
-
