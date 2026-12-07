@@ -1,0 +1,10 @@
+
+{
+  "pair": {
+    "list_networks": {
+      "title": "Selecciona tu red Casambi",
+      "nonew": "No se han encontrado redes Casambi",
+      "loading": "Buscando redes Casambi..."
+    }
+  }
+}
