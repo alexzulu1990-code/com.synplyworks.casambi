@@ -148,6 +148,26 @@ export default class LuminaireDriver extends Homey.Driver {
           continue;
         }
 
+        const capabilities = [
+          ...this.supportedTypes[unit.type].capabilities,
+        ];
+
+        const fixture = fixtureCache.get(unit.fixtureId);
+
+        if (
+          Array.isArray(fixture?.controls) &&
+          fixture.controls.some(
+            (control: any) =>
+              control.type === 'temperature' &&
+              control.readonly === false
+          )
+        ) {
+          capabilities.push('light_temperature');
+        }
+
+        this.log('Assigned capabilities:', unit.name, capabilities);
+
+
         devices.push({
           name: unit.name,
           data: {
@@ -159,9 +179,9 @@ export default class LuminaireDriver extends Homey.Driver {
             username,
             password,
           },
-          capabilities: [
-            ...this.supportedTypes[unit.type].capabilities,
-          ],
+          
+capabilities,
+
           capabilitiesOptions: {},
           class: this.supportedTypes[unit.type].class,
         });
