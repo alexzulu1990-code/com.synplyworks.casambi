@@ -1,6 +1,8 @@
+
 {
   "name": {
-    "en": "Luminaires"
+    "en": "Luminaires",
+    "es": "Luminarias"
   },
   "class": "light",
   "capabilities": [
@@ -23,16 +25,28 @@
     {
       "id": "username",
       "type": "text",
-      "label": { "en": "E-mail address" },
+      "label": {
+        "en": "E-mail address",
+        "es": "Correo electrónico"
+      },
       "value": "john@doe.com",
-      "hint": { "en": "The e-mail address of the user." }
+      "hint": {
+        "en": "The e-mail address of the user.",
+        "es": "Correo electrónico de tu cuenta Casambi."
+      }
     },
     {
       "id": "password",
       "type": "password",
-      "label": { "en": "Password" },
+      "label": {
+        "en": "Password",
+        "es": "Contraseña"
+      },
       "value": "Secret",
-      "hint": { "en": "The password of the user." }
+      "hint": {
+        "en": "The password of the user.",
+        "es": "Contraseña de tu cuenta Casambi."
+      }
     }
   ],
   "pair": [
@@ -41,24 +55,43 @@
       "template": "login_credentials",
       "options": {
         "title": {
-          "en": "Login at Casambi"
+          "en": "Login at Casambi",
+          "es": "Iniciar sesión en Casambi"
         },
-        "usernameLabel": { "en": "E-mail address" },
-        "usernamePlaceholder": { "en": "john@doe.com" },
-        "passwordLabel": { "en": "Password" },
-        "passwordPlaceholder": { "en": "Password" }
-
+        "usernameLabel": {
+          "en": "E-mail address",
+          "es": "Correo electrónico"
+        },
+        "usernamePlaceholder": {
+          "en": "john@doe.com",
+          "es": "usuario@ejemplo.com"
+        },
+        "passwordLabel": {
+          "en": "Password",
+          "es": "Contraseña"
+        },
+        "passwordPlaceholder": {
+          "en": "Password",
+          "es": "Introduce tu contraseña"
+        }
       }
     },
     {
       "id": "select_network",
-      "options": { "singular": true },
-      "navigation": { "next": "list_devices" }
+      "options": {
+        "singular": true
+      },
+      "navigation": {
+        "next": "list_devices"
+      }
     },
     {
       "id": "list_devices",
       "template": "list_devices",
-      "navigation": { "prev":  "select_network", "next": "add_devices" }
+      "navigation": {
+        "prev": "select_network",
+        "next": "add_devices"
+      }
     },
     {
       "id": "add_devices",
