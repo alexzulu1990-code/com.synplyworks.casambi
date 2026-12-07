@@ -166,6 +166,33 @@ export default class Client {
 
     return networkState;
   }
+  async getFixtureInformation(
+    networkId: string,
+    fixtureId: number
+  ): Promise<any> {
+    const url = `${BASE_URL}/fixtures/${fixtureId}`;
+
+    const headers = {
+      ...this.headers,
+      'X-Casambi-Session': (await this.getNetwork(networkId)).sessionId,
+    };
+
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: headers,
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(
+        `Fixture ${fixtureId} request failed: ${error}`
+      );
+    }
+
+    return await response.json();
+  }
+
+
 
   async addUnitChangedHandler(networkId: string, deviceId: number, unitChangedCallback: UnitChangedHandler) {
     console.log(`Connecting socket for device to network ${networkId}`);
