@@ -11,9 +11,6 @@ export default class LuminaireDriver extends Homey.Driver {
     }
   } = {};
 
-  /**
-   * onInit is called when the driver is initialized.
-   */
   async onInit() {
     this.log('Casambi-LuminaireDriver has been initialized');
 
@@ -42,9 +39,6 @@ export default class LuminaireDriver extends Homey.Driver {
 
       client = new Client(Homey.env.API_KEY, username, password);
 
-      // return true to continue adding the device if the login succeeded
-      // return false to indicate to the user the login attempt failed
-      // thrown errors will also be shown to the user
       return client.testCredentials();
     });
 
@@ -57,20 +51,47 @@ export default class LuminaireDriver extends Homey.Driver {
 
     session.setHandler('select_network_selection', async (data: NetworkList) => {
       networkId = data[0].id;
-      this.log('select_network_selection ', networkId, data);
 
       return client.getNetworks()
         .then((networks: NetworkList) => Object.keys(networks).includes(networkId));
     });
 
     session.setHandler('list_devices', async () => client.getNetworks().then((networks: NetworkList) => client.getNetworkState(networkId).then((state: NetworkState) => {
-      // this.log(JSON.stringify(state.units, null, 4));
+
+      const units = Object.entries(state.units);
+
+      this.log('===== CASAMBI DIAGNOSTIC START =====');
+      this.log('Total units:', units.length);
+
+      units.forEach(([key, unit]) => {
+        const supported = Object.prototype.hasOwnProperty.call(
+          this.supportedTypes,
+          unit.type
+        );
+
+        this.log(JSON.stringify({
+          id: unit.id,
+          name: unit.name,
+          type: unit.type,
+          fixtureId: unit.fixtureId,
+          online: unit.online,
+          firmwareVersion: unit.firmwareVersion,
+          supported: supported
+        }));
+      });
+
+      this.log('===== CASAMBI DIAGNOSTIC END =====');
 
       type CasambiType = keyof typeof this.supportedTypes;
 
       return Object.values(Object.fromEntries(
-        Object.entries(state.units)
-          .filter(([key, driver]) => driver.type in this.supportedTypes)
+        units
+          .filter(([key, driver]) =>
+            Object.prototype.hasOwnProperty.call(
+              this.supportedTypes,
+              driver.type
+            )
+          )
           .map(([key, driver]) => [key, {
             name: driver.name,
             data: {
@@ -79,8 +100,6 @@ export default class LuminaireDriver extends Homey.Driver {
               address: driver.address,
             },
             settings: {
-              // Store username & password in settings
-              // so the user can change them later
               username,
               password,
             },
@@ -94,3 +113,4 @@ export default class LuminaireDriver extends Homey.Driver {
 }
 
 module.exports = LuminaireDriver;
+
