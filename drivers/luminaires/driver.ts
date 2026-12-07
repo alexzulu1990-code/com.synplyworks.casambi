@@ -1,3 +1,4 @@
+
 import Homey from 'homey';
 import PairSession from 'homey/lib/PairSession';
 import Client, { NetworkList, NetworkState } from '../../lib/client';
@@ -18,6 +19,10 @@ export default class LuminaireDriver extends Homey.Driver {
 
     this.supportedTypes = {
       Luminaire: {
+        class: 'light',
+        capabilities: ['onoff', 'dim'],
+      },
+      Driver: {
         class: 'light',
         capabilities: ['onoff', 'dim'],
       },
