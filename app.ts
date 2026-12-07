@@ -1,47 +1,80 @@
+
 import * as crypto from 'crypto';
-import WebSocket from 'ws';
-import Client, {Network} from './lib/client';
+import Client from './lib/client';
 import LuminaireDevice from './drivers/luminaires/device';
 
 const Homey = require('homey');
 
-// Start debuger
-if (process.env.DEBUG === "1") {
-  require("inspector").open(9229, "0.0.0.0", false);
-}
-
 export default class CasambiApp extends Homey.App {
-  protected clients: { [key: string]: Client } = {};
+  protected clients: {
+    [key: string]: Client;
+  } = {};
 
   onInit() {
     this.log('Casambi is running...');
   }
 
-  getClientForUser(username: string, password: string): Client {
-    this.log(`Casambi getClientFor: ${username}`);
+  getClientForUser(
+    username: string,
+    password: string
+  ): Client {
+    const key = crypto
+      .createHash('sha256')
+      .update(JSON.stringify([username, password]))
+      .digest('hex');
 
-    const key = crypto.createHash('md5').update(username + password).digest('hex');
+    if (!Homey.env.API_KEY) {
+      throw new Error(
+        'Casambi API key is not configured'
+      );
+    }
 
     if (!(key in this.clients)) {
-      // this.log(` - building client for ${username}`);
-      this.clients[key] = new Client(Homey.env.API_KEY, `${username}`, password);
-    // } else {
-      // this.log(` - returning client ${username} from cache`);
+      this.clients[key] = new Client(
+        Homey.env.API_KEY,
+        username,
+        password
+      );
+
+      this.log('New Casambi client created');
     }
 
     return this.clients[key];
   }
 
-  async updateDeviceState(device: LuminaireDevice, state: {}) {
-    const client = this.getClientForUser(device.getSettings().username, device.getSettings().password);
+  async updateDeviceState(
+    device: LuminaireDevice,
+    state: {}
+  ) {
+    const settings = device.getSettings();
+    const data = device.getData();
 
-    await client.updateDeviceState(device.getData().network_id, device.getData().id, state);
+    const client = this.getClientForUser(
+      settings.username,
+      settings.password
+    );
+
+    await client.updateDeviceState(
+      data.network_id,
+      data.id,
+      state
+    );
   }
 
   async connectDevice(device: LuminaireDevice) {
-    const client = this.getClientForUser(device.getSettings().username, device.getSettings().password);
+    const settings = device.getSettings();
+    const data = device.getData();
 
-    client.addUnitChangedHandler(device.getData().network_id, device.getData().id, device.updateState.bind(device));
+    const client = this.getClientForUser(
+      settings.username,
+      settings.password
+    );
+
+    await client.addUnitChangedHandler(
+      data.network_id,
+      data.id,
+      device.updateState.bind(device)
+    );
   }
 }
 
