@@ -1,3 +1,4 @@
+
 {
   "pair": {
     "list_networks": {
@@ -5,5 +6,18 @@
       "nonew": "No networks found",
       "loading": "Loading"
     }
+  },
+  "errors": {
+    "authentication_failed": "Unable to authenticate with Casambi.",
+    "invalid_credentials": "Incorrect email address or password.",
+    "api_key_missing": "Casambi API key is not configured.",
+    "network_not_found": "Casambi network not found.",
+    "network_state_failed": "Unable to retrieve Casambi network state.",
+    "websocket_disconnected": "Casambi connection is unavailable. Please try again.",
+    "device_offline": "Casambi luminaire is offline.",
+    "temperature_unavailable": "Color temperature range is not available yet.",
+    "fixture_failed": "Unable to retrieve luminaire profile.",
+    "command_failed": "Unable to send command to Casambi.",
+    "connection_failed": "Unable to connect to Casambi."
   }
 }
