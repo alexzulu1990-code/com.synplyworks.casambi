@@ -1,9 +1,23 @@
+
 {
   "pair": {
     "list_networks": {
-      "title": "Selecteer het Casambi netwoek",
+      "title": "Selecteer het Casambi-netwerk",
       "nonew": "Geen netwerken gevonden",
       "loading": "Ophalen"
     }
+  },
+  "errors": {
+    "authentication_failed": "Aanmelden bij Casambi is mislukt.",
+    "invalid_credentials": "Onjuist e-mailadres of wachtwoord.",
+    "api_key_missing": "De Casambi API-sleutel is niet geconfigureerd.",
+    "network_not_found": "Casambi-netwerk niet gevonden.",
+    "network_state_failed": "De status van het Casambi-netwerk kon niet worden opgehaald.",
+    "websocket_disconnected": "De verbinding met Casambi is niet beschikbaar. Probeer het opnieuw.",
+    "device_offline": "De Casambi-armatuur is offline.",
+    "temperature_unavailable": "Het kleurtemperatuurbereik is nog niet beschikbaar.",
+    "fixture_failed": "Het armatuurprofiel kon niet worden opgehaald.",
+    "command_failed": "De opdracht kon niet naar Casambi worden verzonden.",
+    "connection_failed": "Er kon geen verbinding met Casambi worden gemaakt."
   }
 }
