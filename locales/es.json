@@ -6,5 +6,18 @@
       "nonew": "No se han encontrado redes Casambi",
       "loading": "Buscando redes Casambi..."
     }
+  },
+  "errors": {
+    "authentication_failed": "No se ha podido iniciar sesión en Casambi.",
+    "invalid_credentials": "El correo electrónico o la contraseña no son correctos.",
+    "api_key_missing": "La clave API de Casambi no está configurada.",
+    "network_not_found": "No se ha encontrado la red Casambi.",
+    "network_state_failed": "No se ha podido obtener el estado de la red Casambi.",
+    "websocket_disconnected": "La conexión con Casambi no está disponible. Inténtalo de nuevo.",
+    "device_offline": "La luminaria Casambi está desconectada.",
+    "temperature_unavailable": "El rango de temperatura de color todavía no está disponible.",
+    "fixture_failed": "No se ha podido obtener el perfil de la luminaria.",
+    "command_failed": "No se ha podido enviar la orden a Casambi.",
+    "connection_failed": "No se ha podido establecer la conexión con Casambi."
   }
 }
