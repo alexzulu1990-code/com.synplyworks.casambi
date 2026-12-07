@@ -38,7 +38,7 @@ export default class LuminaireDevice extends Homey.Device {
         async (value: number) => {
           if (!this.temperatureRange) {
             throw new Error(
-              'Casambi temperature range is not available yet'
+              this.homey.__('errors.temperature_unavailable')
             );
           }
 
@@ -92,7 +92,7 @@ export default class LuminaireDevice extends Homey.Device {
         this.setAvailable().catch(this.error);
       } else {
         this.setUnavailable(
-          'Casambi device is offline'
+          this.homey.__('errors.device_offline')
         ).catch(this.error);
       }
     }
