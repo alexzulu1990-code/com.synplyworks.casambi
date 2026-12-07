@@ -1,6 +1,7 @@
-import fetch, {HeaderInit} from 'node-fetch';
+
+import fetch, { HeaderInit } from 'node-fetch';
 import WebSocket from 'ws';
-import LuminaireDevice from "../drivers/luminaires/device";
+import LuminaireDevice from '../drivers/luminaires/device';
 
 export const BASE_URL = 'https://door.casambi.com/v1';
 
@@ -14,7 +15,6 @@ export interface Network {
 }
 
 export interface NetworkList {
-  // expires_at: number;
   [id: string]: Network;
 }
 
@@ -23,17 +23,8 @@ interface SocketStates {
 }
 
 export interface Device {
-  // scheduleId: string;
   id: string;
   name: string;
-  // isOnline: boolean;
-  // model: string;
-  // manufacturer: string;
-  // properties: Array<any>;
-  // parameters: Object
-  // _etag: string;
-  // bdrSetting: number;
-  // priority: number;
   on: boolean;
   online: boolean;
   condition: number;
@@ -71,7 +62,7 @@ interface Dictionary {
 }
 
 interface UnitChangedHandler {
-  (state: any): void
+  (state: any): void;
 }
 
 interface UnitChangedHandlerId {
@@ -85,28 +76,34 @@ interface UnitChangedHandlerNetworkList {
 
 export default class Client {
   protected token: string;
-
   protected username: string;
-
   protected password: string;
-
   protected networks?: NetworkList;
-
   protected wire = 1;
-
   protected sockets: SocketStates = {};
 
   protected headers: Dictionary = {
     'Content-Type': 'application/json',
   };
 
-  protected isLoggingIn = false;
+  protected loginPromise?: Promise<NetworkList>;
 
-  protected unitChangedNetworkCallbacks: UnitChangedHandlerNetworkList = {};
-  protected connectedDevices: { [key: string]: LuminaireDevice } = {};
+  protected reconnectTimers: {
+    [key: string]: ReturnType<typeof setTimeout>;
+  } = {};
 
+  protected unitChangedNetworkCallbacks:
+    UnitChangedHandlerNetworkList = {};
 
-  constructor(token: string, username: string, password: string) {
+  protected connectedDevices: {
+    [key: string]: LuminaireDevice;
+  } = {};
+
+  constructor(
+    token: string,
+    username: string,
+    password: string
+  ) {
     this.token = token;
     this.username = username;
     this.password = password;
@@ -116,249 +113,313 @@ export default class Client {
 
   async testCredentials(): Promise<boolean> {
     try {
-      return !!await this.getNetworks();
+      return !!(await this.getNetworks());
     } catch {
       return false;
     }
   }
 
   async getNetworks(): Promise<NetworkList> {
-    if (!this.isAuthenticated()) {
+    if (!this.networks) {
       await this.login();
     }
 
     if (!this.networks) {
-      throw new Error('Still not authenticated');
+      throw new Error('Casambi authentication failed');
     }
 
     return this.networks;
   }
 
   async getNetwork(networkId: string): Promise<Network> {
-    return this.getNetworks().then((networks: NetworkList) => {
-      // console.log('Searching network in networkList', networkId, networks);
-      return networks[networkId];
-    });
-  }
+    const networks = await this.getNetworks();
+    const network = networks[networkId];
 
-  async getNetworkState(networkId: string): Promise<NetworkState> {
-    const NETWORK_STATE_URL = `${BASE_URL}/networks/${networkId}/state`;
-    const h = {
-      ...this.headers,
-      'X-Casambi-Session': (await this.getNetwork(networkId)).sessionId,
-    };
-
-    // console.log('getting devices from:', NETWORK_STATE_URL, 'with headers:', h);
-    const response = await fetch(NETWORK_STATE_URL, {
-      method: 'GET',
-      headers: h,
-    });
-
-    if (!response.ok) {
-      console.log('getting devices failed:', await response.text());
-      throw new Error(`getting devices failed: ${await response.text()}`);
+    if (!network) {
+      throw new Error('Casambi network not found');
     }
 
-    const networkState = await response.json() as NetworkState;
-
-    console.log('getting devices succeeded!');
-    // console.dir(networkState);
-
-    return networkState;
+    return network;
   }
+
+  async getNetworkState(
+    networkId: string
+  ): Promise<NetworkState> {
+    const network = await this.getNetwork(networkId);
+
+    const response = await fetch(
+      `${BASE_URL}/networks/${networkId}/state`,
+      {
+        method: 'GET',
+        headers: {
+          ...this.headers,
+          'X-Casambi-Session': network.sessionId,
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `Casambi network state failed: HTTP ${response.status}`
+      );
+    }
+
+    return (await response.json()) as NetworkState;
+  }
+
   async getFixtureInformation(
     networkId: string,
     fixtureId: number
   ): Promise<any> {
-    const url = `${BASE_URL}/fixtures/${fixtureId}`;
+    const network = await this.getNetwork(networkId);
 
-    const headers = {
-      ...this.headers,
-      'X-Casambi-Session': (await this.getNetwork(networkId)).sessionId,
-    };
-
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: headers,
-    });
+    const response = await fetch(
+      `${BASE_URL}/fixtures/${fixtureId}`,
+      {
+        method: 'GET',
+        headers: {
+          ...this.headers,
+          'X-Casambi-Session': network.sessionId,
+        },
+      }
+    );
 
     if (!response.ok) {
-      const error = await response.text();
       throw new Error(
-        `Fixture ${fixtureId} request failed: ${error}`
+        `Fixture ${fixtureId} request failed: HTTP ${response.status}`
       );
     }
 
     return await response.json();
   }
 
-
-
-  async addUnitChangedHandler(networkId: string, deviceId: number, unitChangedCallback: UnitChangedHandler) {
-    console.log(`Connecting socket for device to network ${networkId}`);
-
+  async addUnitChangedHandler(
+    networkId: string,
+    deviceId: number,
+    unitChangedCallback: UnitChangedHandler
+  ) {
     const network = await this.getNetwork(networkId);
     const sessionKey = `${network.id}-${network.sessionId}`;
-    if (!(sessionKey in this.unitChangedNetworkCallbacks)) {
+
+    if (!this.unitChangedNetworkCallbacks[sessionKey]) {
       this.unitChangedNetworkCallbacks[sessionKey] = [];
     }
 
-    this.unitChangedNetworkCallbacks[sessionKey].push({ deviceId, unitChangedCallback });
-    this.getSocket(network); // connect if not already
+    this.unitChangedNetworkCallbacks[sessionKey] =
+      this.unitChangedNetworkCallbacks[sessionKey].filter(
+        (handler) =>
+          String(handler.deviceId) !== String(deviceId)
+      );
 
-    // unitChangedCallback(); // TODO: update data for current deviceId if present
+    this.unitChangedNetworkCallbacks[sessionKey].push({
+      deviceId,
+      unitChangedCallback,
+    });
+
+    this.getSocket(network);
   }
 
   async updateDeviceState(
     networkId: string,
     deviceId: number,
-    targetControls: {}, // { Dimmer: { value: 0.5 } },
+    targetControls: {}
   ) {
     const network = await this.getNetwork(networkId);
     const socket = this.getSocket(network);
-    console.log('Client.updateDeviceState', deviceId, targetControls, socket.readyState === WebSocket.OPEN);
 
-    if (socket.readyState === WebSocket.OPEN) {
-      const data = JSON.stringify({
-        wire: this.wire,
-        method: 'controlUnit',
-        id: deviceId,
-        targetControls,
-      });
-
-      socket.send(decodeURIComponent(escape(data)));
+    if (socket.readyState !== WebSocket.OPEN) {
+      throw new Error(
+        'Casambi WebSocket is not connected. Please retry.'
+      );
     }
+
+    const data = JSON.stringify({
+      wire: this.wire,
+      method: 'controlUnit',
+      id: deviceId,
+      targetControls,
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      socket.send(data, (error) => {
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      });
+    });
   }
 
   protected getSocket(network: Network): WebSocket {
     const sessionKey = `${network.id}-${network.sessionId}`;
 
-    if (!this.sockets[sessionKey]) {
-      console.log(`Opening socket for networkId ${network.id} and sessionId ${network.sessionId}`);
-      this.sockets[sessionKey] = new WebSocket('wss://door.casambi.com/v1/bridge/', this.token);
-      const socket = this.sockets[sessionKey];
-
-      // ping every 4 minutes to keep socket alive
-      const timer = setInterval(() => {
-        if (socket.readyState === WebSocket.OPEN) {
-          // console.log('ping to keep alive: ', timer);
-          const PING = JSON.stringify({
-            method: 'ping',
-            wire: this.wire,
-          });
-
-          socket.send(decodeURIComponent(escape(PING)));
-        }
-      }, 4 * 60 * 1000);
-
-      socket.on('open', (event: WebSocket.Event): void => {
-        const reference = 'REFERENCE-ID'; // Reference handle created by client to link messages to relevant callbacks
-        const type = 1; // Client type, use value 1 (FRONTEND)
-
-        const OPEN = JSON.stringify({
-          method: 'open',
-          id: network.id,
-          session: network.sessionId,
-          ref: reference,
-          wire: this.wire,
-          type,
-        });
-        socket.send(decodeURIComponent(escape(OPEN)));
-      });
-
-      socket.onmessage = (event: WebSocket.MessageEvent): void => {
-        // console.log("webSocket.onmessage(event): ", event);
-
-        const data = JSON.parse(event.data.toString());
-        // console.log("webSocket.onmessage(event).data: ", data);
-
-        if ('method' in data) {
-          if (data.method === 'unitChanged') {
-            // Initial device state info and device state changed event
-            // In case data.id is not in "network.units" list (fetched via API)
-            // this event can be ignored
-            console.log("Client: webSocket.onmessage(event) method=unitChanged data: ", data);
-            if (sessionKey in this.unitChangedNetworkCallbacks) {
-              this.unitChangedNetworkCallbacks[sessionKey].forEach(({ deviceId, unitChangedCallback }) => {
-                if (deviceId === data.id) {
-                  unitChangedCallback(data);
-                }
-              }); // TODO: for devices else info log and store lateststate for later usage
-            }
-          } else if (data.method === 'networkUpdated') {
-            // Network changed event, for example device added to a group within the network
-            // Network setting or composition has somehow changed.
-            // Fetching latest network information from REST API and
-            // re-sending the OPEN message to WebSocket is recommended. *
-
-          } else if (data.method === 'peerChanged') {
-            // Devices online changed event, for example new device has joined the network
-            // In most cases no action required.
-
-          }
-        }
-      };
-
-      socket.on('error', (event: WebSocket.ErrorEvent): void => {
-        console.log('WebSocket Error (Reconnecting...):', event);
-
-        this.reconnect(network, timer);
-      });
-
-      socket.onclose = (event: WebSocket.CloseEvent): void => {
-        console.log('WebSocket Closed! Reconnecting...');
-
-        this.reconnect(network, timer);
-      };
-
-      // } else {
-      //   console.log(`Reusing socket for networkId ${network.id} with sessionId ${network.sessionId}`);
+    if (this.sockets[sessionKey]) {
+      return this.sockets[sessionKey];
     }
 
-    return this.sockets[sessionKey];
-  }
+    if (this.reconnectTimers[sessionKey]) {
+      clearTimeout(this.reconnectTimers[sessionKey]);
+      delete this.reconnectTimers[sessionKey];
+    }
 
-  protected reconnect(network: Network, timer: NodeJS.Timer) {
-    clearInterval(timer);
-    delete this.sockets[`${network.id}-${network.sessionId}`];
-    this.getSocket(network); // reconnect socket
+    console.log('Opening Casambi WebSocket');
+
+    const socket = new WebSocket(
+      'wss://door.casambi.com/v1/bridge/',
+      this.token
+    );
+
+    this.sockets[sessionKey] = socket;
+
+    const timer = setInterval(() => {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(
+          JSON.stringify({
+            method: 'ping',
+            wire: this.wire,
+          }),
+          (error) => {
+            if (error) {
+              console.log('Casambi ping failed');
+            }
+          }
+        );
+      }
+    }, 4 * 60 * 1000);
+
+    const reconnect = () => {
+      clearInterval(timer);
+
+      if (this.sockets[sessionKey] !== socket) {
+        return;
+      }
+
+      delete this.sockets[sessionKey];
+
+      if (socket.readyState !== WebSocket.CLOSED) {
+        socket.terminate();
+      }
+
+      if (this.reconnectTimers[sessionKey]) {
+        return;
+      }
+
+      console.log('Casambi reconnect scheduled');
+
+      this.reconnectTimers[sessionKey] = setTimeout(() => {
+        delete this.reconnectTimers[sessionKey];
+
+        if (!this.sockets[sessionKey]) {
+          this.getSocket(network);
+        }
+      }, 5000);
+    };
+
+    socket.on('open', () => {
+      const message = JSON.stringify({
+        method: 'open',
+        id: network.id,
+        session: network.sessionId,
+        ref: 'REFERENCE-ID',
+        wire: this.wire,
+        type: 1,
+      });
+
+      socket.send(message, (error) => {
+        if (error) {
+          reconnect();
+        }
+      });
+    });
+
+    socket.onmessage = (event: WebSocket.MessageEvent) => {
+      try {
+        const data = JSON.parse(event.data.toString());
+
+        if (data.method === 'unitChanged') {
+          const callbacks =
+            this.unitChangedNetworkCallbacks[sessionKey] || [];
+
+          callbacks.forEach(
+            ({ deviceId, unitChangedCallback }) => {
+              if (String(deviceId) === String(data.id)) {
+                try {
+                  unitChangedCallback(data);
+                } catch {
+                  console.log(
+                    'Casambi device state update failed'
+                  );
+                }
+              }
+            }
+          );
+        } else if (data.method === 'networkUpdated') {
+          console.log('Casambi network updated');
+        } else if (data.method === 'peerChanged') {
+          console.log('Casambi peer state changed');
+        }
+      } catch {
+        console.log('Invalid Casambi WebSocket message');
+      }
+    };
+
+    socket.on('error', () => {
+      console.log('Casambi WebSocket error');
+      reconnect();
+    });
+
+    socket.on('close', () => {
+      console.log('Casambi WebSocket closed');
+      reconnect();
+    });
+
+    return socket;
   }
 
   protected isAuthenticated = (): boolean => {
-    return !!this.networks; // TODO: && Date.now() < this.networks.expires_at;
+    return !!this.networks;
   };
 
   protected async login(): Promise<NetworkList> {
-    if (this.isLoggingIn) {
-      // wait when already logging and retry returning result eventually
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      return this.getNetworks();
+    if (this.loginPromise) {
+      return this.loginPromise;
     }
 
-    this.isLoggingIn = true;
+    this.loginPromise = this.performLogin();
+
+    try {
+      return await this.loginPromise;
+    } finally {
+      this.loginPromise = undefined;
+    }
+  }
+
+  private async performLogin(): Promise<NetworkList> {
     delete this.headers['X-Casambi-Session'];
 
-    const AUTHENTICATE_URL = `${BASE_URL}/networks/session`;
-    // console.log('authenticating at: ', AUTHENTICATE_URL, {
-    const response = await fetch(AUTHENTICATE_URL, {
-      method: 'POST',
-      body: JSON.stringify({
-        email: this.username,
-        password: this.password,
-      }),
-      headers: this.headers as HeaderInit,
-    });
+    const response = await fetch(
+      `${BASE_URL}/networks/session`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          email: this.username,
+          password: this.password,
+        }),
+        headers: this.headers as HeaderInit,
+      }
+    );
 
     if (!response.ok) {
-      console.log(`authentication failed for ${this.username}: `, await response.text());
-      throw new Error(`authentication failed: ${await response.text()}`);
+      throw new Error(
+        `Casambi authentication failed: HTTP ${response.status}`
+      );
     }
 
-    this.networks = await response.json() as NetworkList;
-    this.isLoggingIn = false;
+    this.networks =
+      (await response.json()) as NetworkList;
 
-    console.log(`authentication succeeded for ${this.username}`);
-    // console.log(response.json, this.auth);
+    console.log('Casambi authentication succeeded');
 
     return this.networks;
   }
