@@ -1,77 +1,185 @@
+
 import Homey from 'homey';
 import CasambiApp from '../../app';
 
 export default class LuminaireDevice extends Homey.Device {
   protected app?: CasambiApp;
 
-  /**
-   * onInit is called when the device is initialized.
-   */
+  private temperatureRange?: {
+    min: number;
+    max: number;
+  };
+
   async onInit() {
     this.app = this.homey.app as unknown as CasambiApp;
 
-    await this.app.connectDevice(this);
-
-    this.registerMultipleCapabilityListener(['onoff', 'dim'], async ({ onoff, dim }) => {
-      if (onoff === false) {
-        await this.app!.updateDeviceState(this, { Dimmer: { value: 0 } });
-      } else if (onoff === true) {
-        await this.app!.updateDeviceState(this, { Dimmer: { value: 1 } });
-      } else {
-        await this.app!.updateDeviceState(this, { Dimmer: { value: dim } });
+    this.registerMultipleCapabilityListener(
+      ['onoff', 'dim'],
+      async ({ onoff, dim }) => {
+        if (onoff === false) {
+          await this.app!.updateDeviceState(this, {
+            Dimmer: { value: 0 },
+          });
+        } else if (typeof dim === 'number') {
+          await this.app!.updateDeviceState(this, {
+            Dimmer: { value: dim },
+          });
+        } else if (onoff === true) {
+          await this.app!.updateDeviceState(this, {
+            Dimmer: { value: 1 },
+          });
+        }
       }
-    });
+    );
+
+    if (this.hasCapability('light_temperature')) {
+      this.registerCapabilityListener(
+        'light_temperature',
+        async (value: number) => {
+          if (!this.temperatureRange) {
+            throw new Error(
+              'Casambi temperature range is not available yet'
+            );
+          }
+
+          const { min, max } = this.temperatureRange;
+          const kelvin = Math.round(
+            max - value * (max - min)
+          );
+
+          await this.app!.updateDeviceState(this, {
+            ColorTemperature: {
+              value: kelvin,
+            },
+            Colorsource: {
+              source: 'TW',
+            },
+          });
+        }
+      );
+    }
+
+    await this.app.connectDevice(this);
 
     this.log('LuminaireDevice has been initialized');
   }
 
-  /**
-   * onAdded is called when the user adds the device, called just after pairing.
-   */
   async onAdded() {
     this.log('LuminaireDevice has been added');
   }
 
-  /**
-   * onSettings is called when the user updates the device's settings.
-   * @param {object} event the onSettings event data
-   * @param {object} event.oldSettings The old settings object
-   * @param {object} event.newSettings The new settings object
-   * @param {string[]} event.changedKeys An array of keys changed since the previous version
-   * @returns {Promise<string|void>} return a custom message that will be displayed
-   */
-  async onSettings({ oldSettings: {}, newSettings: {}, changedKeys: [] }): Promise<string | void> {
-    this.log('LuminaireDevice settings where changed');
+  async onSettings({
+    oldSettings: {},
+    newSettings: {},
+    changedKeys: [],
+  }): Promise<string | void> {
+    this.log('LuminaireDevice settings were changed');
   }
 
-  /**
-   * onRenamed is called when the user updates the device's name.
-   * This method can be used this to synchronise the name to the device.
-   * @param {string} name The new name
-   */
   async onRenamed(name: string) {
     this.log('LuminaireDevice was renamed');
   }
 
-  /**
-   * onDeleted is called when the user deleted the device.
-   */
   async onDeleted() {
     this.log('LuminaireDevice has been deleted');
   }
 
   updateState(state: any) {
-    console.log('LuminaireDevice.updateState with state: ', state);
+    this.log('LuminaireDevice.updateState', state);
 
-    if ('dimLevel' in state && state.dimLevel != undefined) {
-      if (!(state.dimLevel)) {
-        this.setCapabilityValue('onoff', false);
+    if (typeof state.online === 'boolean') {
+      if (state.online) {
+        this.setAvailable().catch(this.error);
       } else {
-        this.setCapabilityValue('onoff', true);
-        this.setCapabilityValue('dim', state.dimLevel);
+        this.setUnavailable(
+          'Casambi device is offline'
+        ).catch(this.error);
       }
-    } else {
-      console.log('LuminaireDevice.updateState! Could not update, no dimlevel in state!', state);
+    }
+
+    if (
+      typeof state.dimLevel === 'number' &&
+      Number.isFinite(state.dimLevel)
+    ) {
+      const dim = Math.max(
+        0,
+        Math.min(1, state.dimLevel)
+      );
+
+      this.setCapabilityValue(
+        'onoff',
+        dim > 0
+      ).catch(this.error);
+
+      if (dim > 0) {
+        this.setCapabilityValue(
+          'dim',
+          dim
+        ).catch(this.error);
+      }
+    }
+
+    if (Array.isArray(state.controls)) {
+      for (const control of state.controls) {
+        if (
+          control.type === 'CCT' ||
+          control.type === 'ColorTemperature'
+        ) {
+          if (
+            typeof control.min === 'number' &&
+            typeof control.max === 'number' &&
+            Number.isFinite(control.min) &&
+            Number.isFinite(control.max) &&
+            control.max > control.min
+          ) {
+            this.temperatureRange = {
+              min: control.min,
+              max: control.max,
+            };
+          }
+
+          if (
+            this.hasCapability('light_temperature') &&
+            this.temperatureRange &&
+            typeof control.value === 'number' &&
+            Number.isFinite(control.value)
+          ) {
+            const { min, max } = this.temperatureRange;
+
+            const value = Math.max(
+              0,
+              Math.min(
+                1,
+                (max - control.value) / (max - min)
+              )
+            );
+
+            this.setCapabilityValue(
+              'light_temperature',
+              value
+            ).catch(this.error);
+          }
+        }
+
+        if (control.type === 'Slider') {
+          this.log('CASAMBI SLIDER DETECTED', {
+            name: state.name,
+            fixtureId: state.fixtureId,
+            control,
+          });
+        }
+      }
+    }
+
+    if (
+      typeof state.status === 'string' &&
+      state.status !== 'ok'
+    ) {
+      this.log('CASAMBI DEVICE WARNING', {
+        name: state.name,
+        condition: state.condition,
+        status: state.status,
+      });
     }
   }
 }
