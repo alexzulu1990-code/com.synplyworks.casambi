@@ -10,8 +10,34 @@ export default class CasambiApp extends Homey.App {
     [key: string]: Client;
   } = {};
 
+  private deviceConnections = new Map<
+    LuminaireDevice,
+    {
+      client: Client;
+      networkId: string;
+      deviceId: number;
+    }
+  >();
+
   onInit() {
     this.log('Casambi is running...');
+  }
+
+  async onUninit() {
+    this.log('Releasing Casambi connections');
+
+    for (const client of Object.values(this.clients)) {
+      try {
+        client.dispose();
+      } catch {
+        this.error('Casambi client cleanup failed');
+      }
+    }
+
+    this.clients = {};
+    this.deviceConnections.clear();
+
+    this.log('Casambi connections released');
   }
 
   public translateError(error: unknown): Error {
@@ -97,13 +123,55 @@ export default class CasambiApp extends Homey.App {
         settings.password
       );
 
+      const previous =
+        this.deviceConnections.get(device);
+
+      if (previous) {
+        this.disconnectDevice(device);
+      }
+
       await client.addUnitChangedHandler(
         data.network_id,
         data.id,
         device.updateState.bind(device)
       );
+
+      this.deviceConnections.set(device, {
+        client,
+        networkId: data.network_id,
+        deviceId: data.id,
+      });
+
+      this.log('Casambi device connected');
+
     } catch (error) {
       throw this.translateError(error);
+    }
+  }
+
+  public disconnectDevice(
+    device: LuminaireDevice
+  ): void {
+    const connection =
+      this.deviceConnections.get(device);
+
+    if (!connection) {
+      return;
+    }
+
+    try {
+      connection.client.removeUnitChangedHandler(
+        connection.networkId,
+        connection.deviceId
+      );
+
+      this.log('Casambi device disconnected');
+
+    } catch {
+      this.error('Casambi device cleanup failed');
+
+    } finally {
+      this.deviceConnections.delete(device);
     }
   }
 }
