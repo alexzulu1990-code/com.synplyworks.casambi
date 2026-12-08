@@ -201,6 +201,42 @@ export default class Client {
     return network;
   }
 
+  async getNetworkUnits(networkId: string): Promise<{
+    [id: string]: {
+      id: number;
+      name: string;
+      address: string;
+      fixtureId: number;
+      firmwareVersion: string;
+      groupId: number;
+      position: number;
+      type: string;
+      image?: string;
+    };
+  }> {
+    const network = await this.getNetwork(networkId);
+    const response = await this.request(
+      `${BASE_URL}/networks/${encodeURIComponent(networkId)}/units`,
+      {
+        method: 'GET',
+        headers: {
+          ...this.headers,
+          'X-Casambi-Session': network.sessionId,
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new CasambiError('network_state_failed', response.status);
+    }
+
+    const units = await response.json();
+    if (!units || typeof units !== 'object' || Array.isArray(units)) {
+      throw new CasambiError('network_state_failed');
+    }
+    return units;
+  }
+
   async getNetworkState(
     networkId: string
   ): Promise<NetworkState> {
