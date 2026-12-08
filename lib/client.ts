@@ -5,6 +5,34 @@ import LuminaireDevice from '../drivers/luminaires/device';
 
 export const BASE_URL = 'https://door.casambi.com/v1';
 
+export type CasambiErrorCode =
+  | 'authentication_failed'
+  | 'invalid_credentials'
+  | 'api_key_missing'
+  | 'network_not_found'
+  | 'network_state_failed'
+  | 'websocket_disconnected'
+  | 'device_offline'
+  | 'temperature_unavailable'
+  | 'fixture_failed'
+  | 'command_failed'
+  | 'connection_failed';
+
+export class CasambiError extends Error {
+  constructor(
+    public readonly code: CasambiErrorCode,
+    public readonly status?: number
+  ) {
+    super(
+      status === undefined
+        ? code
+        : `${code}: HTTP ${status}`
+    );
+
+    this.name = 'CasambiError';
+  }
+}
+
 export interface Network {
   id: string;
   mac: string;
@@ -104,6 +132,10 @@ export default class Client {
     username: string,
     password: string
   ) {
+    if (!token || !token.trim()) {
+      throw new CasambiError('api_key_missing');
+    }
+
     this.token = token;
     this.username = username;
     this.password = password;
@@ -111,10 +143,28 @@ export default class Client {
     this.headers['X-Casambi-Key'] = token;
   }
 
+  private async request(
+    url: string,
+    options: Parameters<typeof fetch>[1]
+  ) {
+    try {
+      return await fetch(url, options);
+    } catch {
+      throw new CasambiError('connection_failed');
+    }
+  }
+
   async testCredentials(): Promise<boolean> {
     try {
       return !!(await this.getNetworks());
-    } catch {
+    } catch (error) {
+      if (error instanceof CasambiError) {
+        console.log('Casambi login failed', {
+          code: error.code,
+          status: error.status,
+        });
+      }
+
       return false;
     }
   }
@@ -125,7 +175,9 @@ export default class Client {
     }
 
     if (!this.networks) {
-      throw new Error('Casambi authentication failed');
+      throw new CasambiError(
+        'authentication_failed'
+      );
     }
 
     return this.networks;
@@ -136,7 +188,7 @@ export default class Client {
     const network = networks[networkId];
 
     if (!network) {
-      throw new Error('Casambi network not found');
+      throw new CasambiError('network_not_found');
     }
 
     return network;
@@ -147,7 +199,7 @@ export default class Client {
   ): Promise<NetworkState> {
     const network = await this.getNetwork(networkId);
 
-    const response = await fetch(
+    const response = await this.request(
       `${BASE_URL}/networks/${networkId}/state`,
       {
         method: 'GET',
@@ -159,8 +211,9 @@ export default class Client {
     );
 
     if (!response.ok) {
-      throw new Error(
-        `Casambi network state failed: HTTP ${response.status}`
+      throw new CasambiError(
+        'network_state_failed',
+        response.status
       );
     }
 
@@ -173,7 +226,7 @@ export default class Client {
   ): Promise<any> {
     const network = await this.getNetwork(networkId);
 
-    const response = await fetch(
+    const response = await this.request(
       `${BASE_URL}/fixtures/${fixtureId}`,
       {
         method: 'GET',
@@ -185,8 +238,14 @@ export default class Client {
     );
 
     if (!response.ok) {
-      throw new Error(
-        `Fixture ${fixtureId} request failed: HTTP ${response.status}`
+      console.log('Casambi fixture request failed', {
+        fixtureId,
+        status: response.status,
+      });
+
+      throw new CasambiError(
+        'fixture_failed',
+        response.status
       );
     }
 
@@ -228,8 +287,8 @@ export default class Client {
     const socket = this.getSocket(network);
 
     if (socket.readyState !== WebSocket.OPEN) {
-      throw new Error(
-        'Casambi WebSocket is not connected. Please retry.'
+      throw new CasambiError(
+        'websocket_disconnected'
       );
     }
 
@@ -243,7 +302,7 @@ export default class Client {
     await new Promise<void>((resolve, reject) => {
       socket.send(data, (error) => {
         if (error) {
-          reject(error);
+          reject(new CasambiError('command_failed'));
         } else {
           resolve();
         }
@@ -398,7 +457,7 @@ export default class Client {
   private async performLogin(): Promise<NetworkList> {
     delete this.headers['X-Casambi-Session'];
 
-    const response = await fetch(
+    const response = await this.request(
       `${BASE_URL}/networks/session`,
       {
         method: 'POST',
@@ -411,8 +470,9 @@ export default class Client {
     );
 
     if (!response.ok) {
-      throw new Error(
-        `Casambi authentication failed: HTTP ${response.status}`
+      throw new CasambiError(
+        'authentication_failed',
+        response.status
       );
     }
 
