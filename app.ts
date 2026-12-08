@@ -25,7 +25,7 @@ export default class CasambiApp extends Homey.App {
 
     if (!Homey.env.API_KEY) {
       throw new Error(
-        'Casambi API key is not configured'
+        this.homey.__('errors.api_key_missing')
       );
     }
 
