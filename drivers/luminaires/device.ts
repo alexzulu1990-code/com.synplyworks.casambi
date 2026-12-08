@@ -5,12 +5,15 @@ import CasambiApp from '../../app';
 export default class LuminaireDevice extends Homey.Device {
   protected app?: CasambiApp;
 
+  private deleted = false;
+
   private temperatureRange?: {
     min: number;
     max: number;
   };
 
   async onInit() {
+    this.deleted = false;
     this.app = this.homey.app as unknown as CasambiApp;
 
     this.registerMultipleCapabilityListener(
@@ -22,7 +25,9 @@ export default class LuminaireDevice extends Homey.Device {
           });
         } else if (typeof dim === 'number') {
           await this.app!.updateDeviceState(this, {
-            Dimmer: { value: dim },
+            Dimmer: {
+              value: Math.max(0, Math.min(1, dim)),
+            },
           });
         } else if (onoff === true) {
           await this.app!.updateDeviceState(this, {
@@ -43,8 +48,13 @@ export default class LuminaireDevice extends Homey.Device {
           }
 
           const { min, max } = this.temperatureRange;
+          const normalized = Math.max(
+            0,
+            Math.min(1, value)
+          );
+
           const kelvin = Math.round(
-            max - value * (max - min)
+            max - normalized * (max - min)
           );
 
           await this.app!.updateDeviceState(this, {
@@ -59,9 +69,26 @@ export default class LuminaireDevice extends Homey.Device {
       );
     }
 
-    await this.app.connectDevice(this);
+    try {
+      await this.app.connectDevice(this);
 
-    this.log('LuminaireDevice has been initialized');
+      if (this.deleted) {
+        this.app.disconnectDevice(this);
+        return;
+      }
+
+      this.log('LuminaireDevice has been initialized');
+    } catch (error) {
+      this.error('Casambi device initialization failed');
+
+      if (!this.deleted) {
+        await this.setUnavailable(
+          error instanceof Error
+            ? error.message
+            : this.homey.__('errors.connection_failed')
+        );
+      }
+    }
   }
 
   async onAdded() {
@@ -81,19 +108,36 @@ export default class LuminaireDevice extends Homey.Device {
   }
 
   async onDeleted() {
-    this.log('LuminaireDevice has been deleted');
+    this.deleted = true;
+    this.temperatureRange = undefined;
+
+    if (this.app) {
+      this.app.disconnectDevice(this);
+    }
+
+    this.log('LuminaireDevice resources released');
   }
 
   updateState(state: any) {
-    this.log('LuminaireDevice.updateState', state);
+    if (
+      this.deleted ||
+      !state ||
+      typeof state !== 'object'
+    ) {
+      return;
+    }
 
     if (typeof state.online === 'boolean') {
       if (state.online) {
-        this.setAvailable().catch(this.error);
+        this.setAvailable().catch(
+          () => this.error('Availability update failed')
+        );
       } else {
         this.setUnavailable(
           this.homey.__('errors.device_offline')
-        ).catch(this.error);
+        ).catch(
+          () => this.error('Availability update failed')
+        );
       }
     }
 
@@ -109,18 +153,26 @@ export default class LuminaireDevice extends Homey.Device {
       this.setCapabilityValue(
         'onoff',
         dim > 0
-      ).catch(this.error);
+      ).catch(
+        () => this.error('On/off update failed')
+      );
 
       if (dim > 0) {
         this.setCapabilityValue(
           'dim',
           dim
-        ).catch(this.error);
+        ).catch(
+          () => this.error('Dimmer update failed')
+        );
       }
     }
 
     if (Array.isArray(state.controls)) {
       for (const control of state.controls) {
+        if (!control || typeof control !== 'object') {
+          continue;
+        }
+
         if (
           control.type === 'CCT' ||
           control.type === 'ColorTemperature'
@@ -157,7 +209,9 @@ export default class LuminaireDevice extends Homey.Device {
             this.setCapabilityValue(
               'light_temperature',
               value
-            ).catch(this.error);
+            ).catch(
+              () => this.error('Temperature update failed')
+            );
           }
         }
 
