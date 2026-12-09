@@ -45,6 +45,21 @@ export interface NetworkList {
   [id: string]: Network;
 }
 
+export interface CasambiScene {
+  name: string;
+  id: number;
+  position: number;
+  icon: number;
+  color: string;
+  type: string;
+  hidden: boolean;
+  units: { [key: string]: { id: number } };
+}
+
+export interface CasambiSceneList {
+  [key: string]: CasambiScene;
+}
+
 interface SocketStates {
   [id: string]: WebSocket;
 }
@@ -235,6 +250,40 @@ export default class Client {
       throw new CasambiError('network_state_failed');
     }
     return units;
+  }
+
+  async getNetworkScenes(networkId: string): Promise<CasambiSceneList> {
+    const network = await this.getNetwork(networkId);
+    const response = await this.request(
+      `${BASE_URL}/networks/${encodeURIComponent(networkId)}/scenes`,
+      {
+        method: 'GET',
+        headers: {
+          ...this.headers,
+          'X-Casambi-Session': network.sessionId,
+        },
+      }
+    );
+
+    if (!response.ok) {
+      throw new CasambiError('network_state_failed', response.status);
+    }
+
+    const scenes: unknown = await response.json();
+    if (!scenes || typeof scenes !== 'object' || Array.isArray(scenes)) {
+      throw new CasambiError('network_state_failed');
+    }
+
+    const ids = new Set<number>();
+    for (const value of Object.values(scenes)) {
+      if (!value || typeof value !== 'object' ||
+          !Number.isSafeInteger(value.id) || value.id < 0 ||
+          typeof value.name !== 'string' || ids.has(value.id)) {
+        throw new CasambiError('network_state_failed');
+      }
+      ids.add(value.id);
+    }
+    return scenes as CasambiSceneList;
   }
 
   async getNetworkState(
