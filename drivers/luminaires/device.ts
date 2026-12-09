@@ -12,9 +12,56 @@ export default class LuminaireDevice extends Homey.Device {
     max: number;
   };
 
+  private flattenControls(
+    controls: unknown
+  ): Record<string, any>[] {
+    const result: Record<string, any>[] = [];
+
+    const visit = (item: unknown): void => {
+      if (Array.isArray(item)) {
+        for (const child of item) {
+          visit(child);
+        }
+        return;
+      }
+
+      if (
+        item &&
+        typeof item === 'object'
+      ) {
+        const control =
+          item as Record<string, any>;
+
+        if (typeof control.type === 'string') {
+          result.push(control);
+        }
+      }
+    };
+
+    visit(controls);
+
+    return result;
+  }
+
+  private isFiniteNumber(
+    value: unknown
+  ): value is number {
+    return (
+      typeof value === 'number' &&
+      Number.isFinite(value)
+    );
+  }
+
+  private clamp(value: number): number {
+    return Math.max(0, Math.min(1, value));
+  }
+
   async onInit() {
     this.deleted = false;
-    this.app = this.homey.app as unknown as CasambiApp;
+    this.temperatureRange = undefined;
+
+    this.app =
+      this.homey.app as unknown as CasambiApp;
 
     this.registerMultipleCapabilityListener(
       ['onoff', 'dim'],
@@ -23,10 +70,10 @@ export default class LuminaireDevice extends Homey.Device {
           await this.app!.updateDeviceState(this, {
             Dimmer: { value: 0 },
           });
-        } else if (typeof dim === 'number') {
+        } else if (this.isFiniteNumber(dim)) {
           await this.app!.updateDeviceState(this, {
             Dimmer: {
-              value: Math.max(0, Math.min(1, dim)),
+              value: this.clamp(dim),
             },
           });
         } else if (onoff === true) {
@@ -41,17 +88,21 @@ export default class LuminaireDevice extends Homey.Device {
       this.registerCapabilityListener(
         'light_temperature',
         async (value: number) => {
-          if (!this.temperatureRange) {
+          if (
+            !this.temperatureRange ||
+            !this.isFiniteNumber(value)
+          ) {
             throw new Error(
-              this.homey.__('errors.temperature_unavailable')
+              this.homey.__(
+                'errors.temperature_unavailable'
+              )
             );
           }
 
-          const { min, max } = this.temperatureRange;
-          const normalized = Math.max(
-            0,
-            Math.min(1, value)
-          );
+          const { min, max } =
+            this.temperatureRange;
+
+          const normalized = this.clamp(value);
 
           const kelvin = Math.round(
             max - normalized * (max - min)
@@ -77,15 +128,21 @@ export default class LuminaireDevice extends Homey.Device {
         return;
       }
 
-      this.log('LuminaireDevice has been initialized');
+      this.log(
+        'LuminaireDevice has been initialized'
+      );
     } catch (error) {
-      this.error('Casambi device initialization failed');
+      this.error(
+        'Casambi device initialization failed'
+      );
 
       if (!this.deleted) {
         await this.setUnavailable(
           error instanceof Error
             ? error.message
-            : this.homey.__('errors.connection_failed')
+            : this.homey.__(
+                'errors.connection_failed'
+              )
         );
       }
     }
@@ -100,7 +157,9 @@ export default class LuminaireDevice extends Homey.Device {
     newSettings: {},
     changedKeys: [],
   }): Promise<string | void> {
-    this.log('LuminaireDevice settings were changed');
+    this.log(
+      'LuminaireDevice settings were changed'
+    );
   }
 
   async onRenamed(name: string) {
@@ -115,7 +174,9 @@ export default class LuminaireDevice extends Homey.Device {
       this.app.disconnectDevice(this);
     }
 
-    this.log('LuminaireDevice resources released');
+    this.log(
+      'LuminaireDevice resources released'
+    );
   }
 
   updateState(state: any) {
@@ -130,98 +191,133 @@ export default class LuminaireDevice extends Homey.Device {
     if (typeof state.online === 'boolean') {
       if (state.online) {
         this.setAvailable().catch(
-          () => this.error('Availability update failed')
+          () => this.error(
+            'Availability update failed'
+          )
         );
       } else {
         this.setUnavailable(
           this.homey.__('errors.device_offline')
         ).catch(
-          () => this.error('Availability update failed')
+          () => this.error(
+            'Availability update failed'
+          )
         );
       }
     }
 
-    if (
-      typeof state.dimLevel === 'number' &&
-      Number.isFinite(state.dimLevel)
-    ) {
-      const dim = Math.max(
-        0,
-        Math.min(1, state.dimLevel)
+    const controls =
+      this.flattenControls(state.controls);
+
+    let dimLevel: number | undefined;
+
+    if (this.isFiniteNumber(state.dimLevel)) {
+      dimLevel = this.clamp(state.dimLevel);
+    } else {
+      const dimmers = controls.filter(
+        (control) =>
+          control.type === 'Dimmer' &&
+          this.isFiniteNumber(control.value)
       );
 
-      this.setCapabilityValue(
-        'onoff',
-        dim > 0
-      ).catch(
-        () => this.error('On/off update failed')
-      );
+      if (dimmers.length === 1) {
+        dimLevel = this.clamp(dimmers[0].value);
+      }
+    }
 
-      if (dim > 0) {
+    if (dimLevel !== undefined) {
+      if (this.hasCapability('onoff')) {
+        this.setCapabilityValue(
+          'onoff',
+          dimLevel > 0
+        ).catch(
+          () => this.error(
+            'On/off update failed'
+          )
+        );
+      }
+
+      if (
+        dimLevel > 0 &&
+        this.hasCapability('dim')
+      ) {
         this.setCapabilityValue(
           'dim',
-          dim
+          dimLevel
         ).catch(
-          () => this.error('Dimmer update failed')
+          () => this.error(
+            'Dimmer update failed'
+          )
         );
       }
     }
 
-    if (Array.isArray(state.controls)) {
-      for (const control of state.controls) {
-        if (!control || typeof control !== 'object') {
-          continue;
-        }
-
-        if (
+    const temperatureControls =
+      controls.filter(
+        (control) =>
           control.type === 'CCT' ||
           control.type === 'ColorTemperature'
-        ) {
-          if (
-            typeof control.min === 'number' &&
-            typeof control.max === 'number' &&
-            Number.isFinite(control.min) &&
-            Number.isFinite(control.max) &&
-            control.max > control.min
-          ) {
-            this.temperatureRange = {
-              min: control.min,
-              max: control.max,
-            };
-          }
+      );
 
-          if (
-            this.hasCapability('light_temperature') &&
-            this.temperatureRange &&
-            typeof control.value === 'number' &&
-            Number.isFinite(control.value)
-          ) {
-            const { min, max } = this.temperatureRange;
+    if (temperatureControls.length === 1) {
+      const control = temperatureControls[0];
 
-            const value = Math.max(
-              0,
-              Math.min(
-                1,
-                (max - control.value) / (max - min)
-              )
-            );
+      if (
+        this.isFiniteNumber(control.min) &&
+        this.isFiniteNumber(control.max) &&
+        control.min > 0 &&
+        control.max > control.min
+      ) {
+        this.temperatureRange = {
+          min: control.min,
+          max: control.max,
+        };
+      }
 
-            this.setCapabilityValue(
-              'light_temperature',
-              value
-            ).catch(
-              () => this.error('Temperature update failed')
-            );
-          }
+      if (
+        this.hasCapability('light_temperature') &&
+        this.temperatureRange &&
+        this.isFiniteNumber(control.value)
+      ) {
+        const { min, max } =
+          this.temperatureRange;
+
+        const value = this.clamp(
+          (max - control.value) / (max - min)
+        );
+
+        this.setCapabilityValue(
+          'light_temperature',
+          value
+        ).catch(
+          () => this.error(
+            'Temperature update failed'
+          )
+        );
+      }
+    } else if (temperatureControls.length > 1) {
+      this.temperatureRange = undefined;
+
+      this.log(
+        'Multiple Casambi temperature controls detected',
+        {
+          name: state.name,
+          fixtureId: state.fixtureId,
+          count: temperatureControls.length,
         }
+      );
+    }
 
-        if (control.type === 'Slider') {
-          this.log('CASAMBI SLIDER DETECTED', {
+    for (const control of controls) {
+      if (control.type === 'Slider') {
+        this.log(
+          'CASAMBI SLIDER DETECTED',
+          {
             name: state.name,
             fixtureId: state.fixtureId,
             control,
-          });
-        }
+          }
+        );
       }
     }
 
@@ -229,11 +325,14 @@ export default class LuminaireDevice extends Homey.Device {
       typeof state.status === 'string' &&
       state.status !== 'ok'
     ) {
-      this.log('CASAMBI DEVICE WARNING', {
-        name: state.name,
-        condition: state.condition,
-        status: state.status,
-      });
+      this.log(
+        'CASAMBI DEVICE WARNING',
+        {
+          name: state.name,
+          condition: state.condition,
+          status: state.status,
+        }
+      );
     }
   }
 }
