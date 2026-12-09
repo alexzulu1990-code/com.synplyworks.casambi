@@ -70,6 +70,7 @@ export default class LuminaireDriver extends Homey.Driver {
       password: string;
     }) => {
       try {
+        client?.dispose();
         client = undefined;
         networkId = '';
 
@@ -99,11 +100,17 @@ export default class LuminaireDriver extends Homey.Driver {
           password
         );
 
-        await candidate.getNetworks();
+        try {
+          await candidate.getNetworks();
+          client = candidate;
+        } catch (error) {
+          candidate.dispose();
+          throw error;
+        }
 
-        client = candidate;
-
-        this.log('Casambi pairing authentication succeeded');
+        this.log(
+          'Casambi pairing authentication succeeded'
+        );
 
         return true;
       } catch (error) {
@@ -179,18 +186,135 @@ export default class LuminaireDriver extends Homey.Driver {
           );
         }
 
-        const state: NetworkState =
-          await activeClient.getNetworkState(networkId);
+        type Inventory = Awaited<
+          ReturnType<Client['getNetworkUnits']>
+        >;
 
-        const units = Object.entries(state.units);
+        type DiscoveryUnit = Inventory[string] & {
+          online?: boolean;
+          controls?: unknown;
+        };
+
+        let inventory: Inventory = {};
+        let stateUnits: NetworkState['units'] = {};
+
+        let inventoryAvailable = false;
+        let stateAvailable = false;
+
+        let inventoryError: unknown;
+        let stateError: unknown;
+
+        this.log(
+          '===== CASAMBI DISCOVERY START ====='
+        );
+
+        try {
+          inventory =
+            await activeClient.getNetworkUnits(
+              networkId
+            );
+
+          inventoryAvailable = true;
+
+          this.log(
+            'Inventory units:',
+            Object.keys(inventory).length
+          );
+        } catch (error) {
+          inventoryError = error;
+
+          this.error(
+            'Casambi inventory lookup failed',
+            error instanceof CasambiError
+              ? {
+                  code: error.code,
+                  status: error.status,
+                }
+              : {}
+          );
+        }
+
+        try {
+          const state =
+            await activeClient.getNetworkState(
+              networkId
+            );
+
+          stateUnits = state.units || {};
+          stateAvailable = true;
+
+          this.log(
+            'State units:',
+            Object.keys(stateUnits).length
+          );
+        } catch (error) {
+          stateError = error;
+
+          this.error(
+            'Casambi network state lookup failed',
+            error instanceof CasambiError
+              ? {
+                  code: error.code,
+                  status: error.status,
+                }
+              : {}
+          );
+        }
+
+        if (!inventoryAvailable && !stateAvailable) {
+          throw (
+            stateError ||
+            inventoryError ||
+            new CasambiError('network_state_failed')
+          );
+        }
+
+        const mergedUnits =
+          new Map<number, DiscoveryUnit>();
+
+        for (const unit of Object.values(inventory)) {
+          if (
+            !unit ||
+            !Number.isInteger(unit.id)
+          ) {
+            continue;
+          }
+
+          mergedUnits.set(unit.id, {
+            ...unit,
+          });
+        }
+
+        for (const unit of Object.values(stateUnits)) {
+          if (
+            !unit ||
+            !Number.isInteger(unit.id)
+          ) {
+            continue;
+          }
+
+          const existing =
+            mergedUnits.get(unit.id);
+
+          mergedUnits.set(unit.id, {
+            ...existing,
+            ...unit,
+          } as DiscoveryUnit);
+        }
+
+        const units =
+          Array.from(mergedUnits.values());
+
         const devices = [];
         const fixtureCache = new Map<number, any>();
         const unsupportedTypes = new Set<string>();
 
-        this.log('===== CASAMBI DIAGNOSTIC START =====');
-        this.log('Total units:', units.length);
+        this.log(
+          'Total unique units:',
+          units.length
+        );
 
-        for (const [, unit] of units) {
+        for (const unit of units) {
           const supported =
             Object.prototype.hasOwnProperty.call(
               this.supportedTypes,
@@ -204,6 +328,12 @@ export default class LuminaireDriver extends Homey.Driver {
             fixtureId: unit.fixtureId,
             online: unit.online,
             firmwareVersion: unit.firmwareVersion,
+            inInventory: Object.values(inventory).some(
+              (item) => item?.id === unit.id
+            ),
+            inState: Object.values(stateUnits).some(
+              (item) => item?.id === unit.id
+            ),
             supported,
           }));
 
@@ -225,7 +355,9 @@ export default class LuminaireDriver extends Homey.Driver {
               const fixture =
                 fixtureCache.get(unit.fixtureId);
 
-              this.log('===== FIXTURE INFORMATION =====');
+              this.log(
+                '===== FIXTURE INFORMATION ====='
+              );
 
               this.log(JSON.stringify({
                 device: unit.name,
@@ -238,11 +370,14 @@ export default class LuminaireDriver extends Homey.Driver {
 
             } catch (error) {
               if (error instanceof CasambiError) {
-                this.error('Casambi fixture lookup failed', {
-                  fixtureId: unit.fixtureId,
-                  code: error.code,
-                  status: error.status,
-                });
+                this.error(
+                  'Casambi fixture lookup failed',
+                  {
+                    fixtureId: unit.fixtureId,
+                    code: error.code,
+                    status: error.status,
+                  }
+                );
               } else {
                 this.error(
                   `Unable to retrieve fixture ${unit.fixtureId}`
@@ -254,11 +389,14 @@ export default class LuminaireDriver extends Homey.Driver {
           if (!supported) {
             unsupportedTypes.add(unit.type);
 
-            this.log('Unsupported Casambi unit', {
-              name: unit.name,
-              type: unit.type,
-              fixtureId: unit.fixtureId,
-            });
+            this.log(
+              'Unsupported Casambi unit',
+              {
+                name: unit.name,
+                type: unit.type,
+                fixtureId: unit.fixtureId,
+              }
+            );
 
             continue;
           }
@@ -274,7 +412,7 @@ export default class LuminaireDriver extends Homey.Driver {
             Array.isArray(fixture?.controls) &&
             fixture.controls.some(
               (control: any) =>
-                control.type === 'temperature' &&
+                control?.type === 'temperature' &&
                 control.readonly === false
             )
           ) {
@@ -288,7 +426,7 @@ export default class LuminaireDriver extends Homey.Driver {
           );
 
           devices.push({
-            name: unit.name,
+            name: unit.name || `Casambi ${unit.id}`,
             data: {
               network_id: networkId,
               id: unit.id,
@@ -304,18 +442,53 @@ export default class LuminaireDriver extends Homey.Driver {
           });
         }
 
-        this.log('===== CASAMBI DIAGNOSTIC SUMMARY =====');
-        this.log('Total units:', units.length);
-        this.log('Compatible devices:', devices.length);
+        this.log(
+          '===== CASAMBI DISCOVERY SUMMARY ====='
+        );
+
+        this.log(
+          'Inventory available:',
+          inventoryAvailable
+        );
+
+        this.log(
+          'Network state available:',
+          stateAvailable
+        );
+
+        this.log(
+          'Inventory units:',
+          Object.keys(inventory).length
+        );
+
+        this.log(
+          'State units:',
+          Object.keys(stateUnits).length
+        );
+
+        this.log(
+          'Total unique units:',
+          units.length
+        );
+
+        this.log(
+          'Compatible devices:',
+          devices.length
+        );
+
         this.log(
           'Unsupported units:',
           units.length - devices.length
         );
+
         this.log(
           'Unsupported types:',
           Array.from(unsupportedTypes)
         );
-        this.log('===== CASAMBI DIAGNOSTIC END =====');
+
+        this.log(
+          '===== CASAMBI DISCOVERY END ====='
+        );
 
         return devices;
 
