@@ -29,6 +29,30 @@ export default class LuminaireDriver extends Homey.Driver {
     };
   }
 
+  private normalizeUnitId(value: unknown): number | undefined {
+    if (
+      typeof value !== 'number' &&
+      typeof value !== 'string'
+    ) {
+      return undefined;
+    }
+
+    if (
+      typeof value === 'string' &&
+      !/^\d+$/.test(value.trim())
+    ) {
+      return undefined;
+    }
+
+    const id = Number(value);
+
+    if (!Number.isSafeInteger(id) || id < 0) {
+      return undefined;
+    }
+
+    return id;
+  }
+
   private translateError(error: unknown): Error {
     if (error instanceof CasambiError) {
       this.error('Casambi pairing error', {
@@ -272,34 +296,49 @@ export default class LuminaireDriver extends Homey.Driver {
         const mergedUnits =
           new Map<number, DiscoveryUnit>();
 
+        const inventoryIds = new Set<number>();
+        const stateIds = new Set<number>();
+
         for (const unit of Object.values(inventory)) {
-          if (
-            !unit ||
-            !Number.isInteger(unit.id)
-          ) {
+          if (!unit) {
             continue;
           }
 
-          mergedUnits.set(unit.id, {
+          const id = this.normalizeUnitId(unit.id);
+
+          if (id === undefined) {
+            continue;
+          }
+
+          inventoryIds.add(id);
+
+          mergedUnits.set(id, {
             ...unit,
+            id,
           });
         }
 
         for (const unit of Object.values(stateUnits)) {
-          if (
-            !unit ||
-            !Number.isInteger(unit.id)
-          ) {
+          if (!unit) {
             continue;
           }
 
-          const existing =
-            mergedUnits.get(unit.id);
+          const id = this.normalizeUnitId(unit.id);
 
-          mergedUnits.set(unit.id, {
+          if (id === undefined) {
+            continue;
+          }
+
+          stateIds.add(id);
+
+          const existing =
+            mergedUnits.get(id);
+
+          mergedUnits.set(id, {
             ...existing,
             ...unit,
-          } as DiscoveryUnit);
+            id,
+          });
         }
 
         const units =
@@ -328,12 +367,8 @@ export default class LuminaireDriver extends Homey.Driver {
             fixtureId: unit.fixtureId,
             online: unit.online,
             firmwareVersion: unit.firmwareVersion,
-            inInventory: Object.values(inventory).some(
-              (item) => item?.id === unit.id
-            ),
-            inState: Object.values(stateUnits).some(
-              (item) => item?.id === unit.id
-            ),
+            inInventory: inventoryIds.has(unit.id),
+            inState: stateIds.has(unit.id),
             supported,
           }));
 
