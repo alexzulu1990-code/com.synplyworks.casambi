@@ -124,6 +124,7 @@ export default class Client {
   protected wire = 1;
   protected sockets: SocketStates = {};
   protected disposed = false;
+  private sceneReadyWires = new Set<string>();
   private reconnectAttempts: { [key: string]: number } = {};
   protected pingTimers: {
     [key: string]: ReturnType<typeof setInterval>;
@@ -393,6 +394,7 @@ export default class Client {
   }
 
   private closeSocket(sessionKey: string): void {
+    this.sceneReadyWires.delete(sessionKey);
     delete this.reconnectAttempts[sessionKey];
     const reconnectTimer = this.reconnectTimers[sessionKey];
     if (reconnectTimer) {
@@ -421,6 +423,7 @@ export default class Client {
     for (const sessionKey of sessionKeys) {
       this.closeSocket(sessionKey);
     }
+    this.sceneReadyWires.clear();
     this.reconnectAttempts = {};
     this.unitChangedNetworkCallbacks = {};
     this.connectedDevices = {};
@@ -456,6 +459,42 @@ export default class Client {
         } else {
           resolve();
         }
+      });
+    });
+  }
+
+  async controlScene(
+    networkId: string,
+    sceneId: number,
+    level: number
+  ): Promise<void> {
+    if (!Number.isSafeInteger(sceneId) || sceneId < 0 ||
+        !Number.isFinite(level) || level < 0 || level > 1) {
+      throw new CasambiError('command_failed');
+    }
+
+    const network = await this.getNetwork(networkId);
+    const sessionKey = `${network.id}-${network.sessionId}`;
+    const socket = this.sockets[sessionKey];
+
+    // Reuse an existing connection; do not send while opening a wire.
+    if (!socket || socket.readyState !== WebSocket.OPEN ||
+        !this.sceneReadyWires.has(sessionKey)) {
+      throw new CasambiError('websocket_disconnected');
+    }
+
+    const data = JSON.stringify({
+      wire: this.wire,
+      method: 'controlScene',
+      id: sceneId,
+      level,
+    });
+
+    // A successful send is not confirmation of physical execution.
+    await new Promise<void>((resolve, reject) => {
+      socket.send(data, (error) => {
+        if (error) reject(new CasambiError('command_failed'));
+        else resolve();
       });
     });
   }
@@ -512,6 +551,7 @@ export default class Client {
         return;
       }
 
+      this.sceneReadyWires.delete(sessionKey);
       delete this.sockets[sessionKey];
 
       if (socket.readyState !== WebSocket.CLOSED) {
@@ -571,6 +611,12 @@ export default class Client {
           return;
         }
         const data = JSON.parse(event.data.toString());
+
+        if (data.wireStatus === 'openWireSucceed' && data.wire === this.wire) {
+          this.sceneReadyWires.add(sessionKey);
+        } else if (['invalidSession', 'keyAuthenticateFailed', 'keyAuthorizeFailed', 'tooManyWires'].includes(data.wireStatus)) {
+          this.sceneReadyWires.delete(sessionKey);
+        }
 
         if (data.method === 'unitChanged') {
           delete this.reconnectAttempts[sessionKey];
