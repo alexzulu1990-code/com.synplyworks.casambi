@@ -30,6 +30,9 @@ jobs:
       - name: Compile TypeScript
         run: npm run build
 
+      - name: Run automated Casambi tests
+        run: npm test
+
       - name: Install Homey CLI
         run: npm install -g homey
 
