@@ -6,10 +6,12 @@
   "sdk": 3,
   "brandColor": "#FFA500",
   "name": {
-    "en": "Casambi Controller"
+    "en": "Casambi Controller",
+    "es": "Controlador Casambi"
   },
   "description": {
-    "en": "Lighting control for the modern world"
+    "en": "Lighting control for the modern world",
+    "es": "Control inteligente de iluminación Casambi"
   },
   "category": [
     "lights"
@@ -22,6 +24,11 @@
     "nl": [
       "casambi",
       "verlichting"
+    ],
+    "es": [
+      "casambi",
+      "iluminación",
+      "luces"
     ]
   },
   "permissions": [],
@@ -42,14 +49,15 @@
     }
   },
   "bugs": {
-    "url": "https://github.com/lvanderree/com.synplyworks.casambi/issues"
+    "url": "https://github.com/alexzulu1990-code/com.synplyworks.casambi/issues"
   },
   "homeyCommunityTopicId": 42512,
-  "source": "https://github.com/lvanderree/com.synplyworks.casambi",
+  "source": "https://github.com/alexzulu1990-code/com.synplyworks.casambi",
   "drivers": [
     {
       "name": {
-        "en": "Luminaires"
+        "en": "Luminaires",
+        "es": "Luminarias"
       },
       "class": "light",
       "capabilities": [
@@ -78,22 +86,26 @@
           "id": "username",
           "type": "text",
           "label": {
-            "en": "E-mail address"
+            "en": "E-mail address",
+            "es": "Correo electrónico"
           },
           "value": "john@doe.com",
           "hint": {
-            "en": "The e-mail address of the user."
+            "en": "The e-mail address of the user.",
+            "es": "Correo electrónico de tu cuenta Casambi."
           }
         },
         {
           "id": "password",
           "type": "password",
           "label": {
-            "en": "Password"
+            "en": "Password",
+            "es": "Contraseña"
           },
           "value": "Secret",
           "hint": {
-            "en": "The password of the user."
+            "en": "The password of the user.",
+            "es": "Contraseña de tu cuenta Casambi."
           }
         }
       ],
@@ -103,19 +115,24 @@
           "template": "login_credentials",
           "options": {
             "title": {
-              "en": "Login at Casambi"
+              "en": "Login at Casambi",
+              "es": "Iniciar sesión en Casambi"
             },
             "usernameLabel": {
-              "en": "E-mail address"
+              "en": "E-mail address",
+              "es": "Correo electrónico"
             },
             "usernamePlaceholder": {
-              "en": "john@doe.com"
+              "en": "john@doe.com",
+              "es": "usuario@ejemplo.com"
             },
             "passwordLabel": {
-              "en": "Password"
+              "en": "Password",
+              "es": "Contraseña"
             },
             "passwordPlaceholder": {
-              "en": "Password"
+              "en": "Password",
+              "es": "Introduce tu contraseña"
             }
           }
         },
