@@ -1,0 +1,10 @@
+{
+  "type": "boolean",
+  "title": {
+    "en": "Overheating",
+    "es": "Sobrecalentamiento"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor"
+}

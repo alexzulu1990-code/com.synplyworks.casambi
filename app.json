@@ -160,5 +160,42 @@
       ],
       "id": "luminaires"
     }
-  ]
+  ],
+  "capabilities": {
+    "alarm_ballast_failure": {
+      "type": "boolean",
+      "title": {
+        "en": "Ballast failure",
+        "es": "Fallo del controlador"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "uiQuickAction": false
+    },
+    "alarm_overheat": {
+      "type": "boolean",
+      "title": {
+        "en": "Overheating",
+        "es": "Sobrecalentamiento"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor"
+    },
+    "light_vertical": {
+      "type": "number",
+      "title": {
+        "en": "Vertical light distribution",
+        "es": "Distribución vertical"
+      },
+      "getable": true,
+      "setable": true,
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "uiComponent": "slider",
+      "decimals": 2
+    }
+  }
 }

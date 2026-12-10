@@ -443,15 +443,32 @@ export default class LuminaireDriver extends Homey.Driver {
           const fixture =
             fixtureCache.get(unit.fixtureId);
 
-          if (
-            Array.isArray(fixture?.controls) &&
-            fixture.controls.some(
-              (control: any) =>
-                control?.type === 'temperature' &&
-                control.readonly === false
-            )
-          ) {
-            capabilities.push('light_temperature');
+          const controls = Array.isArray(fixture?.controls)
+            ? fixture.controls
+            : fixture?.controls && typeof fixture.controls === 'object'
+              ? [fixture.controls]
+              : [];
+
+          for (const control of controls) {
+            if (!control || typeof control.type !== 'string') {
+              continue;
+            }
+
+            const type = control.type.toLowerCase();
+            let capability: string | undefined;
+
+            if (control.readonly === false) {
+              if (type === 'temperature') capability = 'light_temperature';
+              if (type === 'vertical') capability = 'light_vertical';
+            } else if (control.readonly === true) {
+              if (type === 'ambienttemperature') capability = 'measure_temperature';
+              if (type === 'overheat') capability = 'alarm_overheat';
+              if (type === 'ballastfailure') capability = 'alarm_ballast_failure';
+            }
+
+            if (capability && !capabilities.includes(capability)) {
+              capabilities.push(capability);
+            }
           }
 
           this.log(

@@ -120,6 +120,17 @@ export default class LuminaireDevice extends Homey.Device {
       );
     }
 
+    if (this.hasCapability('light_vertical')) {
+      this.registerCapabilityListener('light_vertical', async (value: number) => {
+        if (!this.isFiniteNumber(value)) {
+          throw new Error('Invalid vertical light value');
+        }
+        await this.app!.updateDeviceState(this, {
+          Vertical: { value: this.clamp(value) },
+        });
+      });
+    }
+
     try {
       await this.app.connectDevice(this);
 
@@ -309,6 +320,28 @@ export default class LuminaireDevice extends Homey.Device {
     }
 
     for (const control of controls) {
+      const type = control.type.toLowerCase();
+      if (type === 'vertical' && this.hasCapability('light_vertical') &&
+          this.isFiniteNumber(control.value)) {
+        this.setCapabilityValue('light_vertical', this.clamp(control.value))
+          .catch(() => this.error('Vertical light update failed'));
+      }
+      if ((type === 'ambienttemperature' || (type === 'temperature' && control.name === 'ambienttemperature')) &&
+          this.hasCapability('measure_temperature') && this.isFiniteNumber(control.value)) {
+        this.setCapabilityValue('measure_temperature', control.value)
+          .catch(() => this.error('Controller temperature update failed'));
+      }
+      const alarm = type === 'overheat' ? 'alarm_overheat' :
+        type === 'ballastfailure' ? 'alarm_ballast_failure' : undefined;
+      if (alarm && this.hasCapability(alarm) && typeof control.status === 'string') {
+        const status = control.status.toLowerCase();
+        if (status === 'ok' || status === 'error' || status === 'alarm' || status === 'fault') {
+          this.setCapabilityValue(alarm, status !== 'ok')
+            .catch(() => this.error('Controller alarm update failed'));
+        } else {
+          this.log('Unrecognized Casambi alarm status', { type, status });
+        }
+      }
       if (control.type === 'Slider') {
         this.log(
           'CASAMBI SLIDER DETECTED',
